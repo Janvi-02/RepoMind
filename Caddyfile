@@ -1,0 +1,17 @@
+# Caddy Reverse Proxy & Automatic HTTPS (Let's Encrypt) Configuration
+# - Local / IP testing: set REPOMIND_SITE_ADDRESS=:80 (HTTP only)
+# - Oracle Cloud production HTTPS: set REPOMIND_SITE_ADDRESS=your-subdomain.duckdns.org
+{$REPOMIND_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy frontend:80 {
+		header_up X-Real-IP {remote_host}
+	}
+}

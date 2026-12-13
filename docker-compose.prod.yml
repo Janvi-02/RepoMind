@@ -1,0 +1,84 @@
+# Production Docker Compose override for single-VM Oracle Cloud Always Free deployment.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Safe shutdown (NEVER pass -v):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml down
+
+services:
+  # Optional Qdrant vector DB is disabled by default (profile-gated) to conserve VM RAM.
+  # Enable only when QDRANT_ENABLED=true via: --profile qdrant
+  qdrant:
+    profiles:
+      - qdrant
+    ports: !reset []
+    networks:
+      - repomind_prod
+
+  backend:
+    ports: !reset []
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "1",
+        "--app-dir",
+        "backend",
+        "--proxy-headers",
+        "--forwarded-allow-ips",
+        "172.29.0.0/24",
+      ]
+    environment:
+      - QDRANT_ENABLED=${QDRANT_ENABLED:-false}
+      - CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost"]}
+    volumes:
+      - sqlite_data:/app/data
+      - ./backups:/app/backups
+      - fastembed_cache:/app/.cache/fastembed
+    networks:
+      - repomind_prod
+
+  frontend:
+    ports: !reset []
+    networks:
+      - repomind_prod
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: repomind-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - REPOMIND_SITE_ADDRESS=${REPOMIND_SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - repomind_prod
+
+networks:
+  repomind_prod:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:
