@@ -1,14 +1,22 @@
+import json
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DEFAULT_JWT_SECRET_FILE = BASE_DIR / ".env.jwt_secret"
+_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
 _INSECURE_JWT_PLACEHOLDERS = frozenset({
     "",
     "replace-with-a-random-secure-secret-key-32-chars-minimum",
@@ -79,13 +87,44 @@ class Settings(BaseSettings):
     AUTH_LOGIN_RATE_LIMIT_PER_ACCOUNT: int = 5
     AUTH_REGISTER_RATE_LIMIT_PER_IP: int = 10
     GITHUB_TOKEN: str | None = None
-    CORS_ORIGINS: list[str] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ]
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(_DEFAULT_CORS_ORIGINS)
+    )
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if value is None:
+            return list(_DEFAULT_CORS_ORIGINS)
+
+        items: list[Any]
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                return list(_DEFAULT_CORS_ORIGINS)
+            if trimmed.startswith("["):
+                try:
+                    parsed = json.loads(trimmed)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"Invalid JSON in CORS_ORIGINS: {exc.msg}") from exc
+                if not isinstance(parsed, list):
+                    raise ValueError("CORS_ORIGINS JSON value must be a list of origin URLs")
+                items = parsed
+            else:
+                items = [part.strip() for part in trimmed.split(",") if part.strip()]
+        elif isinstance(value, (list, tuple, set)):
+            items = list(value)
+        else:
+            raise ValueError("CORS_ORIGINS must be a list or comma-separated string of origin URLs")
+
+        normalized: list[str] = []
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError("Each CORS_ORIGINS entry must be a string URL")
+            origin = item.strip().rstrip("/")
+            if origin and origin not in normalized:
+                normalized.append(origin)
+        return normalized
 
     # LLM Providers (Google Gemini Primary + Local Ollama Fallback)
     LLM_PRIMARY_PROVIDER: str = "gemini"

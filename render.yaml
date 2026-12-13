@@ -1,0 +1,52 @@
+# Render Blueprint for RepoMind (Strict $0 / INR 0 Free Tier Configuration)
+# Note: Render Free Web Services use ephemeral local storage and sleep after 15 minutes
+# of inactivity (~1 min cold start). Local SQLite data resets on restart, spin-down, or redeploy.
+
+services:
+  # 1. FastAPI Backend — Render Free Web Service (512 MB RAM, 0.1 CPU, 0 persistent disks)
+  - type: web
+    name: repomind-api
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --app-dir backend
+    healthCheckPath: /api/health/readiness
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: DATABASE_URL
+        value: sqlite:///./repomind.db
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: QDRANT_ENABLED
+        value: "false"
+      - key: LLM_PRIMARY_PROVIDER
+        value: gemini
+      - key: LLM_EXTERNAL_FALLBACK_ENABLED
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+  # 2. React + Vite Frontend — Render Free Static Site (Global CDN)
+  - type: web
+    name: repomind-web
+    runtime: static
+    branch: main
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.0"
+      - key: VITE_API_BASE_URL
+        sync: false

@@ -37,8 +37,22 @@ import {
   User,
 } from "./types";
 
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL || "/api";
+export function normalizeApiBaseUrl(raw?: string | null): string {
+  const trimmed = (raw ?? "").trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return "/api";
+  }
+  const withScheme =
+    trimmed.startsWith("/") || /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+  if (withScheme.endsWith("/api")) {
+    return withScheme;
+  }
+  return `${withScheme}/api`;
+}
+
+const API_BASE = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 export function getAuthToken(): string | null {
   return localStorage.getItem("repomind_token");
